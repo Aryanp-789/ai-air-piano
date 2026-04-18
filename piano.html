@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Air Piano</title>
+
+<style>
+body { margin:0; overflow:hidden; background:black; }
+#start {
+  position:absolute;
+  top:50%; left:50%;
+  transform:translate(-50%,-50%);
+  padding:20px;
+  font-size:20px;
+  cursor:pointer;
+}
+canvas { position:absolute; bottom:0; }
+</style>
+</head>
+
+<body>
+
+<button id="start">START</button>
+
+<video id="video" autoplay playsinline style="display:none"></video>
+<canvas id="canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const startBtn = document.getElementById("start");
+
+canvas.width = window.innerWidth;
+canvas.height = 200;
+
+let audioCtx;
+const notes = [261, 293, 329, 349, 392];
+let lastZone = -1;
+
+// SOUND
+function play(freq) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.frequency.value = freq;
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  gain.gain.setValueAtTime(1, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+  osc.stop(audioCtx.currentTime + 0.3);
+}
+
+// MEDIAPIPE
+const hands = new Hands({
+  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.6,
+  minTrackingConfidence: 0.6
+});
+
+hands.onResults(results => {
+  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+    lastZone = -1;
+    return;
+  }
+
+  const x = results.multiHandLandmarks[0][8].x * window.innerWidth;
+
+  const zoneWidth = window.innerWidth / notes.length;
+  const zone = Math.floor(x / zoneWidth);
+
+  if (zone !== lastZone && notes[zone]) {
+    play(notes[zone]);
+    lastZone = zone;
+  }
+
+  draw(zone);
+});
+
+// DRAW
+function draw(active) {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  const w = canvas.width / notes.length;
+
+  for(let i=0;i<notes.length;i++){
+    ctx.fillStyle = i===active ? "yellow" : "white";
+    ctx.fillRect(i*w,0,w-5,200);
+  }
+}
+
+// START
+startBtn.onclick = async () => {
+  startBtn.style.display = "none";
+
+  // unlock audio
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+
+  // use MediaPipe camera (IMPORTANT FIX)
+  const camera = new Camera(video, {
+    onFrame: async () => {
+      await hands.send({ image: video });
+    },
+    width: 640,
+    height: 480
+  });
+
+  camera.start();
+};
+</script>
+
+</body>
+</html>
